@@ -1,5 +1,5 @@
 /* Offline support: serve from cache, refresh the cache in the background. */
-var CACHE = "precomp-v4";
+var CACHE = "precomp-v5";
 var FILES = ["./", "index.html", "data.js", "fx.js", "config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", function (e) {

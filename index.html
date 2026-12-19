@@ -177,10 +177,12 @@ var SUBJ = { math:"Prealgebra", eng:"English" };
 var view = document.getElementById("view"), tab = "skills", ses = {}, net = { busy:false, msg:"", ok:null };
 
 /* ---------- saved state ---------- */
-function defaults(){ return { role:null, pass:"", tmode:"study", tcount:10, tsubj:"all", tfocus:"mix", csrc:"all", c:{}, sessions:[], unsent:[], remote:[], fx:true, hangar:{}, cele:"", rname:"", rdays:14 }; }
+function defaults(){ return { role:null, pass:"", tmode:"study", tcount:10, tsubj:"all", tfocus:"mix", csrc:"all", c:{}, sessions:[], unsent:[], remote:[], fx:true, hangar:{}, draft:null, cele:"", rname:"", rdays:14 }; }
 function clean(d){
   if(!d || typeof d.id!=="string" || !Array.isArray(d.items)) return null;
-  return { id:d.id.slice(0,40), ts:+d.ts||0, mode:MODES[d.mode]?d.mode:"mix", skill:SK[d.skill]?d.skill:null, exam:d.exam?1:0,
+  /* "skill/8" = a practice that was not finished. Study: 8 is how many were planned. Exam: how many were answered. */
+  var m = String(d.mode).split("/"), cut = m.length>1 ? parseInt(m[1],10) : d.cut;
+  return { id:d.id.slice(0,40), ts:+d.ts||0, mode:MODES[m[0]]?m[0]:"mix", cut:typeof cut==="number" && cut>=0 && cut<=60 ? cut : null, skill:SK[d.skill]?d.skill:null, exam:d.exam?1:0,
     secs:Math.max(0,Math.min(7200,+d.secs||0)),
     items:d.items.slice(0,60).filter(function(i){return i && SK[i.k];}).map(function(i){ return { k:i.k, q:typeof i.q==="string"?i.q.slice(0,30):null, ok:i.ok?1:0 }; }) };
 }
@@ -188,11 +190,15 @@ function load(){
   var o = defaults();
   try{ var s = JSON.parse(localStorage.getItem(KEY)); if(s && typeof s==="object"){ for(var k in o){ if(s[k]!==undefined && typeof s[k]===typeof o[k] || (k==="role" && s[k])) o[k]=s[k]; } } }catch(e){}
   o.sessions = (o.sessions||[]).map(clean).filter(Boolean); o.remote = (o.remote||[]).map(clean).filter(Boolean);
+  o.draft = clean(o.draft);
   return o;
 }
 var st = load();
 FX.setEnabled(st.fx);
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){} }
+/* Wording for a practice that was not finished; "" when it was. */
+function cutOf(s){ return s.exam ? s.cut+" of "+s.items.length : s.items.length+" of "+s.cut; }
+function cutText(s){ return s.cut===null ? "" : (s.exam ? "" : "ended early, ")+cutOf(s)+" answered"; }
 function allSessions(){
   var m = {}; st.remote.concat(st.sessions).forEach(function(s){ m[s.id]=s; });
   return Object.keys(m).map(function(k){return m[k];}).sort(function(a,b){return a.ts-b.ts;});
@@ -217,7 +223,7 @@ function sync(){
   st.unsent.slice().forEach(function(id){
     var s = st.sessions.filter(function(x){return x.id===id;})[0];
     if(!s){ st.unsent = st.unsent.filter(function(x){return x!==id;}); return; }
-    chain = chain.then(function(){ return api({ action:"add", session:{ id:s.id, ts:s.ts, mode:s.mode, skill:s.skill, exam:s.exam, secs:s.secs, items:s.items, modeName:MODES[s.mode], skillName:s.skill?SK[s.skill].name:"" } }); }).then(function(r){
+    chain = chain.then(function(){ return api({ action:"add", session:{ id:s.id, ts:s.ts, mode:s.mode+(s.cut===null?"":"/"+s.cut), skill:s.skill, exam:s.exam, secs:s.secs, items:s.items, modeName:MODES[s.mode]+(s.cut===null?"":" ("+cutOf(s)+")"), skillName:s.skill?SK[s.skill].name:"" } }); }).then(function(r){
       if(!r || !r.ok) throw new Error(r && r.error || "fail");
       st.unsent = st.unsent.filter(function(x){return x!==id;}); save();
     });
@@ -360,7 +366,7 @@ function startTest(ids, n, mode, label, skill){
     if(q){ items.push({ q:q, pick:[], done:false }); w[i]*=0.45; } else w[i]=0;
     if(!w.some(function(x){return x>0;})) break;
   }
-  if(ses.test && ses.test.timer) clearInterval(ses.test.timer);
+  leaveTest();
   ses.test = { mode:mode, label:label, skill:skill||null, items:items, i:0, done:false, t0:Date.now(), left:items.length*75, timer:null, id:"s"+Date.now().toString(36)+Math.random().toString(36).slice(2,6) };
   if(mode==="exam") ses.test.timer = setInterval(tick,1000);
 }
@@ -368,14 +374,35 @@ function tick(){ var t=ses.test; if(!t||t.done) return; t.left--; var el=documen
 function clock(s){ s=Math.max(0,s); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
 function react(t, it){ if(isRight(it)){ t.run=(t.run||0)+1; FX.correct(t.run); } else { t.run=0; FX.miss(); } }
 function isRight(it){ var a=it.pick.slice().sort(function(x,y){return x-y;}); return a.length===it.q.ans.length && a.every(function(v,i){return v===it.q.ans[i];}); }
+/* What gets recorded for a practice. Study counts the answered questions; an exam counts every question, blanks as wrong. */
+function testDoc(t){
+  var exam = t.mode==="exam", answered = t.items.filter(function(it){ return exam ? it.pick.length : it.done; }).length;
+  return clean({ id:t.id, ts:t.t0, mode:t.label, skill:t.skill, exam:exam, secs:Math.round((Date.now()-t.t0)/1000),
+    cut: answered===t.items.length ? null : exam ? answered : t.items.length,
+    items: t.items.filter(function(it){ return exam || it.done; }).map(function(it){ return { k:it.q.skill, q:it.q.id||null, ok:isRight(it)?1:0 }; }) });
+}
+function record(doc){
+  st.draft = null; if(!doc || !doc.items.length) return;
+  st.sessions = st.sessions.filter(function(s){ return s.id!==doc.id; }); st.sessions.push(doc);
+  if(st.unsent.indexOf(doc.id)<0) st.unsent.push(doc.id);
+}
+/* Every answer is saved at once, so closing or reloading the app cannot drop it. The next open records the draft. */
+function keepDraft(t){
+  if(st.role!=="student" || !t.items.some(function(it){ return t.mode==="exam" ? it.pick.length : it.done; })) return;
+  st.draft = testDoc(t); save();
+}
+/* Leaving a practice for a new one, or changing who uses the device, records what was answered instead of dropping it. */
+function leaveTest(){
+  var t = ses.test; if(!t) return; if(t.timer) clearInterval(t.timer);
+  if(!t.done && st.role==="student"){ record(testDoc(t)); save(); sync(); }
+  ses.test = null;
+}
 function finishTest(){
   var t = ses.test; if(t.timer) clearInterval(t.timer);
   var done = t.items.filter(function(it){ return t.mode==="exam" || it.done; });
   t.scored = done; t.done = true;
   if(done.length && st.role==="student"){
-    var doc = clean({ id:t.id, ts:t.t0, mode:t.label, skill:t.skill, exam:t.mode==="exam", secs:Math.round((Date.now()-t.t0)/1000),
-      items: done.map(function(it){ return { k:it.q.skill, q:it.q.id||null, ok:isRight(it)?1:0 }; }) });
-    st.sessions.push(doc); st.unsent.push(doc.id);
+    record(testDoc(t));
     var now = skillStats(), ships = [];
     D.SKILLS.forEach(function(s,idx){ if(now[s.id].level==="high" && !st.hangar[s.id]){ st.hangar[s.id]=Date.now(); ships.push(FX.shipName(idx)); } });
     save(); sync();
@@ -481,7 +508,7 @@ function vProgress(){
   all.slice(-15).reverse().forEach(function(s){
     var d = new Date(s.ts), ok = s.items.filter(function(x){return x.ok;}).length;
     h += '<div class="prow"><div class="n"><span>'+esc(s.mode==="skill"&&s.skill?SK[s.skill].name:MODES[s.mode])+(s.exam?" (exam)":"")+'</span><span>'+ok+' / '+s.items.length+' · '+Math.max(1,Math.round(s.secs/60))+' min</span></div>'+
-      '<small class="muted">'+esc(d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})+", "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}))+'</small></div>';
+      '<small class="muted">'+esc(d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})+", "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})+(s.cut===null?"":" · "+cutText(s)))+'</small></div>';
   });
   h += '</div><h2>Sharing</h2><div class="panel pad">';
   if(!URL_OK) h += '<p class="muted" style="margin:0">Sharing is not set up. Progress is saved on this device only. Add the Google Sheet web app address to config.js to turn it on.</p>';
@@ -565,8 +592,9 @@ function reportHtml(days, name){
     eq.forEach(function(k){ var q=bank[k]; h += '<li>'+esc(plain(q.q))+'<br><span class="sm">Correct answer: '+esc(plain(q.choices[q.a]))+'. Missed '+qs[k].miss+' of '+qs[k].n+' ('+esc(SK[q.skill].name)+').</span></li>'; });
     h += '</ul>';
   }
-  var exams = all.filter(function(s){return s.exam;}).length;
-  h += '<h4>Practice habits</h4><p>Average session: '+Math.max(1,Math.round(secs/60/all.length))+' minutes, '+Math.round(nq/all.length)+' questions. '+(exams? exams+" of "+all.length+" sessions were in timed exam mode." : "No timed exam-mode sessions yet.")+'</p>'+
+  var exams = all.filter(function(s){return s.exam;}).length, cuts = all.filter(function(s){return s.cut!==null;});
+  h += '<h4>Practice habits</h4><p>Average session: '+Math.max(1,Math.round(secs/60/all.length))+' minutes, '+Math.round(nq/all.length)+' questions. '+(exams? exams+" of "+all.length+" sessions were in timed exam mode." : "No timed exam-mode sessions yet.")+(cuts.length? " "+cuts.length+" of "+all.length+" sessions were not finished." : "")+'</p>'+
+    (cuts.length? '<ul>'+cuts.slice(-10).reverse().map(function(s){ return '<li>'+esc(fmt(new Date(s.ts))+", "+(s.mode==="skill"&&s.skill?SK[s.skill].name:MODES[s.mode])+(s.exam?" (exam)":"")+": "+cutText(s)+", "+s.items.filter(function(x){return x.ok;}).length+" right")+'</li>'; }).join("")+'</ul>' : "")+
     '<p class="sm">Status uses the most recent 12 answers per skill: Needs work is under 60%, Getting there is 60 to 84%, Strong is 85% or higher.</p>';
   return h;
 }
@@ -620,11 +648,12 @@ view.addEventListener("click", function(e){
     var it = t.items[t.i], i = +b.getAttribute("data-opt");
     if(it.q.multi){ var at = it.pick.indexOf(i); if(at<0) it.pick.push(i); else it.pick.splice(at,1); }
     else { it.pick=[i]; if(t.mode==="study"){ it.done=true; react(t,it); } }
+    keepDraft(t);
     return render();
   }
   if((a=b.getAttribute("data-tact"))){
     if(a==="start") startTest(skillIds(st.tsubj, st.tfocus), st.tcount, st.tmode, st.tfocus);
-    else if(a==="check"){ t.items[t.i].done=true; react(t,t.items[t.i]); }
+    else if(a==="check"){ t.items[t.i].done=true; react(t,t.items[t.i]); keepDraft(t); }
     else if(a==="next"){ if(t.i<t.items.length-1) t.i++; else return finishTest(); }
     else if(a==="prev"){ if(t.i>0) t.i--; }
     else if(a==="quit") return finishTest();
@@ -635,7 +664,7 @@ view.addEventListener("click", function(e){
   if((a=b.getAttribute("data-rdays"))){ var rn=document.getElementById("rname"); if(rn) st.rname=rn.value.trim().slice(0,60); st.rdays=+a; save(); return render(); }
   if((a=b.getAttribute("data-pact"))){
     if(a==="sync"){ var f=document.getElementById("pass"); st.pass=f?f.value.trim():st.pass; save(); net.msg=""; var pr=sync(); render(); return pr; }
-    if(a==="role"){ st.role=null; ses.report=false; save(); drawNav(); return render(); }
+    if(a==="role"){ leaveTest(); st.role=null; ses.report=false; save(); drawNav(); return render(); }
     if(a==="report"){ ses.report=true; render(); document.querySelector("main").scrollTop=0; return; }
     if(a==="back"){ ses.report=false; return render(); }
     if(a==="fx"){ st.fx=!st.fx; FX.setEnabled(st.fx); save(); if(st.fx) FX.party(); return render(); }
@@ -659,6 +688,7 @@ window.addEventListener("keydown", function(e){
   if(tab==="cards" && ses.cards && (e.key===" " || e.key==="Enter")){ btn = view.querySelector('[data-cact="flip"]'); if(btn){ e.preventDefault(); btn.click(); } return; }
   if(e.key.length===1){ typed=(typed+e.key.toLowerCase()).slice(-5); if(typed==="ninja"){ typed=""; FX.party(); } }
 });
+if(st.draft){ record(st.draft); save(); }
 (function(){ if(st.role!=="student") return; var lv=skillStats(), ch=false; D.SKILLS.forEach(function(s){ if(lv[s.id].level==="high" && !st.hangar[s.id]){ st.hangar[s.id]=Date.now(); ch=true; } }); if(ch) save(); })();
 
 if(st.role==="parent") tab="progress";
