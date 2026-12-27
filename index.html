@@ -244,8 +244,20 @@ function skillStats(){
     var r = m[k].recent.slice(-12), a = r.length ? r.reduce(function(p,c){return p+c;},0)/r.length : null;
     m[k].acc = a; m[k].level = r.length<3 ? "new" : a<0.6 ? "low" : a<0.85 ? "mid" : "high";
   });
+  /* A skill is not Strong while one of its problem types is still being missed. */
+  var ts = typeStats();
+  Object.keys(ts).forEach(function(k){ var x = m[k.split("#")[0]]; if(!x || !weakType(ts[k])) return; (x.weak = x.weak || []).push(k); if(x.level==="high") x.level = "mid"; });
   return m;
 }
+/* Math problem types ("skill#index"): accuracy over the last 6 tries of each. */
+function typeStats(){
+  var raw = {}, out = {};
+  allSessions().forEach(function(s){ s.items.forEach(function(i){ if(i.q && i.q.indexOf("#")>0) (raw[i.q] = raw[i.q] || []).push(i.ok); }); });
+  Object.keys(raw).forEach(function(k){ var r = raw[k].slice(-6); out[k] = { n:r.length, acc:r.reduce(function(p,c){return p+c;},0)/r.length }; });
+  return out;
+}
+function weakType(x){ return !!x && x.n>=3 && x.acc<0.6; }
+function typeName(k){ var p = k.split("#"); return (D.TYPES[p[0]] || [])[+p[1]] || ""; }
 function lastByQ(){ var m={}; allSessions().forEach(function(s){ s.items.forEach(function(i){ if(i.q) m[i.q]=i.ok; }); }); return m; }
 function dayCounts(){ var m={}; allSessions().forEach(function(s){ var k=dayKey(s.ts); m[k]=(m[k]||0)+s.items.length; }); return m; }
 function streak(){ var m=dayCounts(), n=0, t=Date.now(); if(!m[dayKey(t)]) t-=864e5; while(m[dayKey(t)]){ n++; t-=864e5; } return n; }
@@ -304,7 +316,7 @@ function vSkills(){
     h += '<div><h2 style="margin-top:22px">'+SUBJ[subj]+'</h2><div class="panel">';
     D.SKILLS.filter(function(s){return s.subj===subj;}).forEach(function(s){
       var x = stt[s.id];
-      h += '<button class="sec" data-drill="'+s.id+'"><span class="t">'+esc(s.name)+'<small>'+(s.focus?"Focus skill · ":"")+(x.n? x.ok+" of "+x.n+" right" : "not tried yet")+'</small></span><span class="badge '+x.level+'">'+LVL[x.level]+'</span></button>';
+      h += '<button class="sec" data-drill="'+s.id+'"><span class="t">'+esc(s.name)+'<small>'+(s.focus?"Focus skill · ":"")+(x.n? x.ok+" of "+x.n+" right" : "not tried yet")+(x.weak?" · still tricky: "+esc(typeName(x.weak[0]).toLowerCase()):"")+'</small></span><span class="badge '+x.level+'">'+LVL[x.level]+'</span></button>';
     });
     h += '</div></div>';
   });
@@ -346,7 +358,8 @@ function vCards(){
 function wpick(w){ var t=w.reduce(function(a,b){return a+b;},0), r=Math.random()*t; for(var i=0;i<w.length;i++){ r-=w[i]; if(r<=0) return i; } return w.length-1; }
 function makeQ(id, used, lastQ){
   var q, t;
-  if(SK[id].subj==="math"){ for(t=0;t<6;t++){ var gi = Math.floor(Math.random()*D.G[id].length); q = D.G[id][gi](); q.id = id+"#"+gi; if(!used[q.q]){ used[q.q]=1; return q; } } return q; }
+  if(SK[id].subj==="math"){ var ts = ses.types || {}, gw = D.G[id].map(function(_,j){ var x = ts[id+"#"+j]; return !x ? 1.6 : x.acc<0.6 ? 3 : x.acc<0.85 ? 1.5 : 1; });
+    for(t=0;t<6;t++){ var gi = wpick(gw); q = D.G[id][gi](); q.id = id+"#"+gi; if(!used[q.q]){ used[q.q]=1; return q; } } return q; }
   var pool = D.BANK.filter(function(b){ return b.skill===id && !used[b.id]; }); if(!pool.length) return null;
   var rank = function(b){ return lastQ[b.id]===0 ? 0 : lastQ[b.id]===undefined ? 1 : 2; };
   var best = Math.min.apply(null, pool.map(rank)), b = D.pick(pool.filter(function(x){return rank(x)===best;})); used[b.id]=1;
@@ -355,12 +368,15 @@ function makeQ(id, used, lastQ){
 }
 function skillIds(subj, focus){
   var stt = skillStats(), all = D.SKILLS.filter(function(s){ return subj==="all" || s.subj===subj; });
-  if(focus==="fix"){ var w = all.filter(function(s){ var l=stt[s.id].level; return (s.focus && l!=="high") || l==="low" || l==="mid"; }); if(w.length>=2) all = w; }
+  if(focus==="fix"){ var w = all.filter(function(s){ return stt[s.id].level!=="high"; }); if(w.length>=2) all = w; }
   return all.map(function(s){return s.id;});
 }
 function startTest(ids, n, mode, label, skill){
   var stt = skillStats(), lastQ = lastByQ(), used = {}, items = [], guard = 0;
-  var w = ids.map(function(id){ var x=stt[id]; return 1 + (x.acc===null ? 1 : 2.5*(1-x.acc)) + (SK[id].focus && x.level!=="high" ? 1.5 : 0); });
+  var cnt = { math:0, eng:0 }; allSessions().forEach(function(s){ s.items.forEach(function(i){ cnt[SK[i.k].subj]++; }); });
+  var bal = function(subj){ var other = subj==="math" ? "eng" : "math"; return Math.max(1, Math.min(3, (cnt[other]+10)/(cnt[subj]+10))); };
+  ses.types = typeStats();
+  var w = ids.map(function(id){ var x=stt[id]; return (1 + (x.acc===null ? 1 : 2.5*(1-x.acc)) + (SK[id].focus && x.level!=="high" ? 1.5 : 0) + (x.weak ? 1 : 0)) * bal(SK[id].subj); });
   while(items.length<n && guard++<200){
     var i = wpick(w), q = makeQ(ids[i], used, lastQ);
     if(q){ items.push({ q:q, pick:[], done:false }); w[i]*=0.45; } else w[i]=0;
@@ -372,7 +388,7 @@ function startTest(ids, n, mode, label, skill){
 }
 function tick(){ var t=ses.test; if(!t||t.done) return; t.left--; var el=document.getElementById("clock"); if(el) el.textContent=clock(t.left); if(t.left<=0) finishTest(); }
 function clock(s){ s=Math.max(0,s); return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2); }
-function react(t, it){ if(isRight(it)){ t.run=(t.run||0)+1; FX.correct(t.run); } else { t.run=0; FX.miss(); } }
+function react(t, it){ if(it.t0) it.secs = Math.round((Date.now()-it.t0)/1000); if(isRight(it)){ t.run=(t.run||0)+1; FX.correct(t.run); } else { t.run=0; FX.miss(); } }
 function isRight(it){ var a=it.pick.slice().sort(function(x,y){return x-y;}); return a.length===it.q.ans.length && a.every(function(v,i){return v===it.q.ans[i];}); }
 /* What gets recorded for a practice. Study counts the answered questions; an exam counts every question, blanks as wrong. */
 function testDoc(t){
@@ -429,12 +445,14 @@ function vTest(){
   if(!t) return vTestSetup();
   if(t.done) return vTestResult();
   var it = t.items[t.i], q = it.q, sk = SK[q.skill], answered = t.mode==="study" && it.done, last = t.i===t.items.length-1;
+  if(!it.done && !it.t0) it.t0 = Date.now();
   var h = '<div class="meta"><span>Question '+(t.i+1)+' of '+t.items.length+'</span><span class="badge '+sk.subj+'">'+SUBJ[sk.subj]+'</span>'+
     (t.mode==="exam"?'<span class="timer" id="clock" style="margin-left:auto">'+clock(t.left)+'</span>':'')+
     '<button class="link" data-tact="quit" style="'+(t.mode==="exam"?'':'margin-left:auto')+'">End</button></div>'+
     '<div class="bar"><i style="width:'+pct(t.i,t.items.length)+'%"></i></div>'+
     '<div class="meta" style="margin:-4px 0 8px"><b>'+esc(sk.name)+'</b></div><div class="q">'+q.q+'</div>'+optList(it, answered);
   if(answered) h += '<div class="exp"><b>'+(isRight(it)?"Correct.":(q.multi?"Not quite. Every green answer is correct.":"Not quite."))+'</b>'+q.why+'</div>';
+  if(answered && !isRight(it) && sk.subj==="math" && typeof it.secs==="number" && it.secs<10) h += '<div class="exp" style="border-left-color:var(--bad)"><b>That one took '+it.secs+' second'+(it.secs===1?"":"s")+'.</b>Math questions like this need scratch paper. Write out each step on the next one before you choose.</div>';
   if(t.mode==="study"){
     if(answered) h += '<button class="btn primary" data-tact="next">'+(last?"See results":"Next question")+'</button>';
     else if(q.multi) h += '<button class="btn primary" data-tact="check"'+(it.pick.length?'':' disabled')+'>Check answer</button>';
@@ -557,7 +575,8 @@ function reportHtml(days, name){
   var now = Date.now(), all = allSessions().filter(function(s){ return !days || now-s.ts < days*864e5; }), by = {}, qs = {}, dset = {}, secs = 0, nq = 0;
   D.SKILLS.forEach(function(s){ by[s.id]={n:0,ok:0,r:[]}; });
   all.forEach(function(s){ secs+=s.secs; dset[dayKey(s.ts)]=1; s.items.forEach(function(i){ nq++; var b=by[i.k]; b.n++; b.ok+=i.ok; b.r.push(i.ok); if(i.q){ var q=qs[i.q]||(qs[i.q]={k:i.k,n:0,miss:0,last:1}); q.n++; if(!i.ok) q.miss++; q.last=i.ok; } }); });
-  var lvl = function(b){ var r=b.r.slice(-12); if(r.length<3) return "new"; var a=r.reduce(function(x,y){return x+y;},0)/r.length; return a<0.6?"low":a<0.85?"mid":"high"; };
+  Object.keys(qs).forEach(function(k){ if(k.indexOf("#")>0 && qs[k].n>=3 && qs[k].miss/qs[k].n>0.4 && by[qs[k].k]) by[qs[k].k].cap = true; });
+  var lvl = function(b){ var r=b.r.slice(-12); if(r.length<3) return "new"; var a=r.reduce(function(x,y){return x+y;},0)/r.length; return a<0.6?"low":a<0.85?"mid":(b.cap?"mid":"high"); };
   var subjPct = function(subj){ var n=0,ok=0; D.SKILLS.forEach(function(s){ if(s.subj===subj){ n+=by[s.id].n; ok+=by[s.id].ok; } }); return n? pct(ok,n)+"% ("+ok+" of "+n+")" : "no answers"; };
   var d0 = all.length ? new Date(all[0].ts) : new Date(), fmt = function(d){ return d.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}); };
   var h = '<h3>Pre-comp practice report'+(name?": "+esc(name):"")+'</h3><p class="sm">'+(days?"Last "+days+" days":"All practice")+", "+esc(fmt(d0))+" to "+esc(fmt(new Date()))+'. Sixth grade prealgebra and English, multiple-choice practice written to match pre-comp exams.</p>';

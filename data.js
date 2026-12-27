@@ -156,7 +156,24 @@ m_scio:[
    'Top: the powers match, so add the fronts: '+x+' + '+y+' = '+(x+y)+', giving '+sci(x+y,m)+'. Divide the fronts: '+(x+y)+' ÷ '+b+' = '+q+'. <b>Subtract</b> the exponents: '+m+' − '+n+' = '+(m-n)+'. Answer: '+sci(q,m-n)+'.')},
  ()=>{const [q,b]=pick([[2,4],[3,2],[1.5,6],[4,2],[2.5,2]]),m=ri(3,8),n=ri(-4,-2);
   return mc('m_scio','Find the quotient in scientific notation.'+ex('('+sci(r2(q*b),m)+') ÷ ('+sci(b,n)+')'),sci(q,m-n),[sci(q,m+n),sci(q,n-m),sci(q,m-n-1)],
-   'Divide the fronts: '+r2(q*b)+' ÷ '+b+' = '+q+'. Subtract exponents: '+m+' − (−'+(-n)+') = '+m+' + '+(-n)+' = '+(m-n)+'.')}
+   'Divide the fronts: '+r2(q*b)+' ÷ '+b+' = '+q+'. Subtract exponents: '+m+' − (−'+(-n)+') = '+m+' + '+(-n)+' = '+(m-n)+'.')},
+ ()=>{const [a,b,q]=pick([[2.4,6,0.4],[1.5,5,0.3],[3.6,9,0.4],[1.2,4,0.3],[4.5,9,0.5],[2.8,7,0.4],[1.8,3,0.6]]),m=ri(-6,6),n=pick([-4,-3,-2,2,3,4]),e=m-n,f=r2(q*10);
+  return mc('m_scio','Find the quotient. Write the answer in scientific notation.'+ex('('+sci(a,m)+') ÷ ('+sci(b,n)+')'),sci(f,e-1),[sci(q,e),sci(f,e+1),sci(f,e),sci(f,m+n-1),sci(f,e-2)],
+   'Divide the fronts: '+a+' ÷ '+b+' = '+q+'. Subtract the exponents: '+num(m)+' − '+(n<0?'('+num(n)+')':n)+' = '+num(e)+'. That gives '+sci(q,e)+'. But '+q+' is less than 1, so it is not finished. Move the decimal one place right to get '+f+'. The front got 10 times bigger, so the exponent goes <b>down</b> by one: '+sci(f,e-1)+'.')},
+ ()=>{const big=Math.random()<0.6,p=big?pick([56.7,12.5,48,31.2,72.9,25.6,64]):pick([0.45,0.72,0.3,0.86,0.125]),e=pick([-9,-8,-7,-6,-5,-4,4,5,6,7]);
+  const f=+(big?p/10:p*10).toFixed(4),ce=big?e+1:e-1,far=+(big?p/100:p*100).toFixed(4);
+  return mc('m_scio','A calculation ends with the number below. Which is the same number written in correct scientific notation?'+ex(sci(p,e)),sci(f,ce),[sci(f,big?e-1:e+1),sci(f,e),sci(p,ce),sci(far,big?e+2:e-2)],
+   'The front number has to be at least 1 and less than 10, and '+num(p)+' is not. Move the decimal one place '+(big?'left':'right')+' to get '+num(f)+'. That made the front 10 times '+(big?'smaller':'bigger')+', so the exponent goes '+(big?'<b>up</b>':'<b>down</b>')+' by one to keep the value the same: '+num(e)+' becomes '+num(ce)+'.'+(big&&e<0?' Up from '+num(e)+' is '+num(ce)+', because '+num(ce)+' is closer to zero.':'')+' Quick check: smaller front, bigger exponent. Bigger front, smaller exponent.')},
+ ()=>{const a=pick([6.3,4.5,7.2,8.1,3.4]),b=pick([9,8,6,7,5]),m=ri(-6,-3),n=ri(-5,-2),p=r2(a*b),s=m+n,kind=pick(['s3','s3','s2','ok']),s2=kind==='s2'?m*n:s,e3=kind==='s3'?s2-1:s2+1;
+  const work='Step 1: '+a+' × '+b+' = '+num(p)+'<br>Step 2: '+num(m)+' + ('+num(n)+') = '+num(s2)+'<br>Step 3: '+sci(p,s2)+' = '+sci(r2(p/10),e3);
+  const ch=['Step 1','Step 2','Step 3','There is no mistake'],right=kind==='s2'?1:kind==='s3'?2:3;
+  return {skill:'m_scio',q:'A student multiplied ('+sci(a,m)+') × ('+sci(b,n)+'). Where is the first mistake?'+ex(work),choices:ch,ans:[right],multi:false,
+   why:kind==='s2'?'Step 2 multiplied the exponents. When you multiply powers of 10 you <b>add</b> the exponents: '+num(m)+' + ('+num(n)+') = '+num(s)+', not '+num(m*n)+'.'
+     :kind==='s3'?'Step 3 moved the exponent the wrong way. Going from '+num(p)+' to '+num(r2(p/10))+' makes the front 10 times smaller, so the exponent has to go <b>up</b> by one: '+num(s)+' becomes '+num(s+1)+', not '+num(s-1)+'. The answer is '+sci(r2(p/10),s+1)+'.'
+     :'Every step is right. The fronts multiply to '+num(p)+', the exponents add to '+num(s)+', and because '+num(p)+' is 10 or more the decimal moves left and the exponent goes up one to '+num(s+1)+'.'}},
+ ()=>{const a=pick([6.3,4.5,7.2,8.1,2.5,3.4]),b=pick([9,8,6,7,5,4]);let m,n;do{m=ri(3,8);n=ri(-6,-2)}while(m+n===0||m+n===-1);const p=r2(a*b),s=m+n,f=r2(p/10);
+  return mc('m_scio','Find the product. Write the answer in scientific notation.'+ex('('+sci(a,m)+') × ('+sci(b,n)+')'),sci(f,s+1),[sci(p,s),sci(f,s-1),sci(f,m-n),sci(f,s)],
+   'Multiply the fronts: '+a+' × '+b+' = '+num(p)+'. Add the exponents: '+m+' + ('+num(n)+') = '+num(s)+'. That gives '+sci(p,s)+'. '+num(p)+' is 10 or more, so move the decimal one place left and raise the exponent by one: '+sci(f,s+1)+'.')}
 ],
 m_exp:[
  ()=>{const x=pick([1,2,3]),y=pick([2,4,5]),k=ri(1,3),b=y*k,a=ri(7,16),v=a+k*x*x;
@@ -444,7 +461,7 @@ m_like:['Subtract two-variable expressions','Rewrite subtraction as adding the o
 m_gcf:['Combine six like terms','Factor out the GCF','Evaluate a factored expression'],
 m_intg:['Select every equivalent division','Integer operations','Additive inverse'],
 m_sciw:['Small number into scientific notation','Large number into scientific notation','Scientific notation into a decimal'],
-m_scio:['Multiply, then renormalize','Add, then divide','Divide with a negative exponent'],
+m_scio:['Multiply, then renormalize','Add, then divide','Divide with a negative exponent','Divide, then renormalize','Rewrite in correct scientific notation','Find the mistake in a worked product','Multiply with mixed-sign exponents'],
 m_exp:['Evaluate with zero and negative exponents','Negative exponent as a fraction','Zero exponent','Product rule for exponents'],
 m_root:['x² = a non-square','x² = a perfect square','Cube side from its volume','Estimate a square root','Repeating decimal to a fraction','Unit rate with fractions']};
 const NOTES={
